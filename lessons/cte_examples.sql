@@ -146,9 +146,12 @@ How many JOINs does the outer query need, and what's connecting them?
 FROM job_postings_fact and join company_dim
 */
 
+-- STEP #1 ANALYZE WHAT COLUMNS ARE AVAILABLE
 SELECT * FROM job_postings_fact LIMIT 5;
 SELECT * FROM  company_dim  LIMIT 5;
 
+-- STEP #2 CREATE THE  CTE - reusable fixed query
+-- This query's main function is to find the average salary per country, no more
 WITH country_average_salary AS (
     SELECT
         job_country,
@@ -159,23 +162,95 @@ WITH country_average_salary AS (
         job_country
 )
 
+-- STEP #3 CREATE THE MAIN QUERY - customizable query it as needed
 SELECT 
     jpf.job_id,
     jpf.job_title,
     cd.name AS company_name,
     cas.average_salary_per_company,
     CASE 
-        WHEN jpf.salary_year_avg > cas.average_salary_per_company THEN 'Above Average'
+        -- compare the general average salary and the per country average salary
+        WHEN jpf.salary_year_avg > cas.average_salary_per_company 
+        THEN 'Above Average'
         ELSE 'Below Average'
     END AS salary_rating,
+    -- get the month per row and create a column to present it
     EXTRACT(MONTH FROM job_posted_date) AS month_job_posted
 FROM
+    -- join the cte table using job_country column(not a primary/foreign key)
     country_average_salary AS cas
-    JOIN job_postings_fact AS jpf
-        ON cas.job_country = jpf.job_country
-    JOIN company_dim AS cd
-        ON jpf.company_id = cd.company_id
+    JOIN 
+        job_postings_fact AS jpf
+            ON cas.job_country = jpf.job_country
+    JOIN 
+        company_dim AS cd
+            ON jpf.company_id = cd.company_id
     ORDER BY
         month_job_posted DESC;
-    
 
+/*
+PROBLEM #3
+Your goal is to calculate two metrics for each company:
+
+The number of unique skills required for their job postings.
+
+The highest average annual salary among job postings that require at least one skill.
+
+Your final query should return the company name, the count of unique skills, and the 
+highest salary. For companies with no skill-related job postings, the skill count 
+should be 0 and the salary should be null.
+*/
+    
+SELECT * FROM job_postings_fact LIMIT 5;
+-- job_id, company_id
+SELECT * FROM company_dim LIMIT 5;
+-- company_id, name
+SELECT * FROM skills_dim LIMIT 5;
+SELECT * FROM skills_job_dim LIMIT 5;
+-- job_id, skill_id
+
+WITH required_company_skills AS(
+    SELECT
+        -- aggregate the distinct count of skills each company
+        cd.company_id,
+        COUNT(DISTINCT skill_id) AS company_skills_count
+    FROM 
+        -- joined 3 tables unfiltered
+        company_dim AS cd
+        LEFT JOIN job_postings_fact AS jpf
+            ON cd.company_id = jpf.company_id
+        LEFT JOIN skills_job_dim AS sjd
+            ON jpf.job_id = sjd.job_id
+    GROUP BY
+        cd.company_id
+),
+max_company_salary AS (
+    SELECT
+        -- aggregate the maximum salary of each company
+        jpfmax.company_id,
+        ROUND(MAX(jpfmax.salary_year_avg)::numeric, 2) AS company_max_salary
+    FROM
+        -- the orders coming from
+        job_postings_fact AS jpfmax
+    -- WHERE jpfmax.job_id IN is the checking/filtering process
+    WHERE
+        -- (SELECT job_id FROM skills_job_dim) is the roll call
+        -- job_id, skills_job_dim where the dishes name are from
+        jpfmax.job_id IN(SELECT job_id FROM skills_job_dim)
+    GROUP BY
+        jpfmax.company_id
+)
+
+SELECT 
+    cd.name,
+    company_skills_count,
+    company_max_salary
+FROM 
+    -- joined 3 tables unfiltered, 1 true table and 2 cte tables
+    company_dim AS cd
+    LEFT JOIN required_company_skills AS rcs
+        ON cd.company_id = rcs.company_id
+    LEFT JOIN max_company_salary AS mcs
+        ON cd.company_id = mcs.company_id
+ORDER BY
+    cd.name;
