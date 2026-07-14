@@ -1,6 +1,11 @@
+SELECT * FROM company_dim LIMIT 5;
+SELECT * FROM job_postings_fact LIMIT 5;
+SELECT * FROM skills_job_dim LIMIT 5;
+SELECT * FROM skills_dim LIMIT 5;
+
 WITH skills_demand AS (
     SELECT
-        skill_id,
+        sd.skill_id,
         sd.skills,
         COUNT(jpf.job_id) AS demand_count
     FROM 
@@ -16,14 +21,12 @@ WITH skills_demand AS (
         AND salary_year_avg IS NOT NULL
         AND job_work_from_home = True
     GROUP BY
-        sd.skills
-    ORDER BY
-        skill_id
-)
+        sd.skill_id
+),
 
-WITH average_salary AS (
+average_salary AS (
     SELECT
-        sd.skills,
+        sd.skill_id,
         ROUND(AVG(salary_year_avg)::numeric, 2) AS avg_salary
     FROM 
         job_postings_fact AS jpf
@@ -38,8 +41,19 @@ WITH average_salary AS (
         AND salary_year_avg IS NOT NULL
         AND job_work_from_home = True 
     GROUP BY
-        sd.skills
-    ORDER BY
-        avg_salary DESC
-    LIMIT 25;
+        sd.skill_id
 )
+
+SELECT
+    main_sd.skills,
+    main_sd.demand_count,
+    main_as.avg_salary
+FROM 
+    skills_demand AS main_sd
+JOIN 
+    average_salary AS main_as
+        ON main_sd.skill_id = main_as.skill_id
+ORDER BY
+    demand_count DESC,
+    avg_salary DESC
+LIMIT 10;
